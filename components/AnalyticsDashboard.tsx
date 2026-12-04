@@ -4,7 +4,8 @@ import { LEDGER_META } from '../constants';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area
 } from 'recharts';
-import { drawnThisYear, monthsElapsedThisYear, totalMonthlyEnvelopes, trueTransactionsFor } from '../utils';
+import { drawnThisYear, monthsElapsedThisYear, totalMonthlyEnvelopes, trueTransactionsFor, sweepAdjustment } from '../utils';
+import SweepLines from './SweepLines';
 import AiAnalyzer from './AiAnalyzer';
 
 interface AnalyticsDashboardProps {
@@ -328,6 +329,7 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 const spent = isFund ? drawnThisYear(row.envelope.name, trueTransactions) : row.value;
                 const budget = isFund
                   ? (row.envelope.balance || 0) + (row.envelope.monthly_amount || 0) * monthsElapsedThisYear()
+                    + sweepAdjustment(row.envelope, envelopes || [], trueTransactions)
                   : row.envelope.monthly_amount;
                 if (budget > 0) {
                   const over = isOverBudget(spent, budget);
@@ -351,9 +353,13 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 }
                 if (isFund) {
                   fundDetail = (
-                    <p className="text-[10px] font-semibold text-slate-400 pb-1">
-                      Start of year ${(row.envelope.balance || 0).toFixed(2)} · +${(row.envelope.monthly_amount || 0).toFixed(2)}/mo
-                    </p>
+                    <div className="pb-1 space-y-1">
+                      <p className="text-[10px] font-semibold text-slate-400">
+                        Start of year ${(row.envelope.balance || 0).toFixed(2)} · +${(row.envelope.monthly_amount || 0).toFixed(2)}/mo
+                        {' '}(base ${((row.envelope.monthly_amount || 0) * monthsElapsedThisYear()).toFixed(2)} so far)
+                      </p>
+                      <SweepLines env={row.envelope} envelopes={envelopes || []} transactions={trueTransactions} />
+                    </div>
                   );
                 }
               }

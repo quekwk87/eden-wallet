@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Transaction, CategoryMap, AccountConfig, Envelope } from '../types';
 import { getLocalDateString, sinkingFundNow, drawnThisYear, monthsElapsedThisYear } from '../utils';
+import SweepLines from './SweepLines';
 
 const currentMonthKey = () => {
   const now = new Date();
@@ -63,7 +64,7 @@ const EnvelopeStrip: React.FC<{
   const monthly = env.monthly_amount || 0;
   const contributed = monthly * monthsElapsedThisYear();
   const drawnYtd = drawnThisYear(env.name, transactions);
-  const now = sinkingFundNow(env, transactions);
+  const now = sinkingFundNow(env, transactions, envelopes || []);
   return (
     <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 space-y-2">
       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{env.name} · Sinking fund</p>
@@ -74,6 +75,7 @@ const EnvelopeStrip: React.FC<{
       <div className="text-[10px] text-slate-400 space-y-0.5 pt-1.5 border-t border-slate-200">
         <div className="flex justify-between"><span>Start of year</span><span>${startOfYear.toFixed(2)}</span></div>
         <div className="flex justify-between"><span>+ Contributed ({monthsElapsedThisYear()} × ${monthly.toFixed(2)})</span><span>${contributed.toFixed(2)}</span></div>
+        <SweepLines env={env} envelopes={envelopes || []} transactions={transactions} />
         <div className="flex justify-between"><span>− Drawn this year</span><span>${drawnYtd.toFixed(2)}</span></div>
       </div>
     </div>

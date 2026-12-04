@@ -288,6 +288,19 @@ WITH CHECK (user_id = '00000000-0000-0000-0000-000000000000');`;
                       </div>
                     </div>
                   )}
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Month-end sweep</label>
+                    <select
+                      value={env.sweep_role || ''}
+                      onChange={(e) => patchEnvelope(env, { sweep_role: (e.target.value || null) as Envelope['sweep_role'] })}
+                      className={`w-48 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-${themeColor}-500 outline-none text-sm font-semibold`}
+                    >
+                      <option value="">None</option>
+                      {env.type === 'monthly_reset' && <option value="source">Sweep leftover out</option>}
+                      {env.type === 'sinking_fund' && <option value="target">Receives leftovers</option>}
+                      {env.type === 'sinking_fund' && <option value="shortfall">Covers overspending</option>}
+                    </select>
+                  </div>
                   <button type="button" onClick={() => deleteEnvelope(env)} className="ml-auto px-3 py-2 text-rose-600 text-sm font-bold rounded-xl hover:bg-rose-50">Delete</button>
                 </div>
               </div>

@@ -86,11 +86,63 @@ export const drawnThisYear = (envName: string, transactions: Transaction[]): num
  *   start-of-year balance + monthly contribution × months so far − drawn this year.
  * `balance` holds the start-of-year figure; `monthly_amount` is the monthly contribution.
  */
-export const sinkingFundNow = (env: Envelope, transactions: Transaction[]): number => {
+export const sinkingFundNow = (env: Envelope, transactions: Transaction[], envelopes: Envelope[] = []): number => {
   const startOfYear = env.balance || 0;
   const contributed = (env.monthly_amount || 0) * monthsElapsedThisYear();
-  return startOfYear + contributed - drawnThisYear(env.name, transactions);
+  return startOfYear + contributed + sweepAdjustment(env, envelopes, transactions) - drawnThisYear(env.name, transactions);
 };
+
+// ── Month-end sweep ────────────────────────────────────────────────────────
+
+export interface SweepMonth {
+  month: string;                                   // 'YYYY-MM'
+  net: number;                                     // Σ(limit − spent) across source envelopes
+  parts: { name: string; leftover: number }[];     // per-envelope leftover (negative = overspent)
+}
+
+/**
+ * One entry per COMPLETED month this calendar year (the current month is still
+ * open, so it isn't swept yet). Always recalculated from real transactions, so
+ * a late-logged expense corrects that month's sweep automatically.
+ */
+export const sweepsThisYear = (envelopes: Envelope[], transactions: Transaction[]): SweepMonth[] => {
+  const sources = (envelopes || []).filter(e => e.active !== false && e.sweep_role === 'source');
+  if (sources.length === 0) return [];
+  const now = new Date();
+  const year = now.getFullYear();
+  const months: SweepMonth[] = [];
+  for (let m = 1; m < now.getMonth() + 1; m++) {
+    const key = `${year}-${String(m).padStart(2, '0')}`;
+    const parts = sources.map(e => {
+      const spent = transactions
+        .filter(t => t.spending_category === e.name && String(t.date).slice(0, 7) === key)
+        .reduce((s, t) => s + t.amount, 0);
+      return { name: e.name, leftover: (e.monthly_amount || 0) - spent };
+    });
+    months.push({ month: key, net: parts.reduce((s, p) => s + p.leftover, 0), parts });
+  }
+  return months;
+};
+
+/** How much the sweep adds to (target) or takes from (shortfall) a fund this year. */
+export const sweepAdjustment = (env: Envelope, envelopes: Envelope[], transactions: Transaction[]): number => {
+  if (env.sweep_role !== 'target' && env.sweep_role !== 'shortfall') return 0;
+  const months = sweepsThisYear(envelopes, transactions);
+  return env.sweep_role === 'target'
+    ? months.filter(m => m.net > 0).reduce((s, m) => s + m.net, 0)
+    : -months.filter(m => m.net < 0).reduce((s, m) => s + Math.abs(m.net), 0);
+};
+
+/** Months that affected this fund via the sweep (gains for target, shortfalls for shortfall). */
+export const sweepMonthsFor = (env: Envelope, envelopes: Envelope[], transactions: Transaction[]): SweepMonth[] => {
+  const months = sweepsThisYear(envelopes, transactions);
+  if (env.sweep_role === 'target') return months.filter(m => m.net > 0);
+  if (env.sweep_role === 'shortfall') return months.filter(m => m.net < 0);
+  return [];
+};
+
+const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+export const shortMonth = (key: string): string => MONTH_NAMES[parseInt(key.slice(5, 7), 10) - 1] || key;
 
 /** Sum of every envelope's monthly figure (monthly limits + sinking contributions). */
 export const totalMonthlyEnvelopes = (envelopes: Envelope[]): number =>

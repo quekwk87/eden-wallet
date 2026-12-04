@@ -40,6 +40,14 @@ export interface MonthlyData {
 
 export type EnvelopeType = 'monthly_reset' | 'sinking_fund';
 
+/**
+ * Month-end sweep role (optional):
+ *  - 'source'    monthly envelope whose leftover (limit − spent) is swept out each month
+ *  - 'target'    sinking fund that receives the NET leftover of all sources when positive
+ *  - 'shortfall' sinking fund that pays when the sources' NET is negative (overspent)
+ */
+export type SweepRole = 'source' | 'target' | 'shortfall';
+
 export interface Envelope {
   id: string;
   ledger: string;
@@ -50,6 +58,7 @@ export interface Envelope {
   color: string | null;
   sort_order: number;
   active: boolean;
+  sweep_role?: SweepRole | null;
 }
 
 export type CategoryMap = Record<string, string[]>;
