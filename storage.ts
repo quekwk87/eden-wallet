@@ -5,6 +5,7 @@ import { supabase, isSupabaseConfigured } from './supabase';
 const LOCAL_STORAGE_KEY = 'eden_wallet_data';
 const LOCAL_SETTINGS_KEY = 'eden_wallet_settings';
 const SHARED_USER_ID = '00000000-0000-0000-0000-000000000000';
+const SAVE_TIMEOUT_MS = 20000;
 
 export const dataStorage = {
   /**
@@ -32,22 +33,35 @@ export const dataStorage = {
     return JSON.parse(localStorage.getItem(`${LOCAL_STORAGE_KEY}_${ledger}`) || '[]');
   },
 
-  async saveTransaction(t: Omit<Transaction, 'id'>, ledger: Ledger): Promise<boolean> {
-    const tempId = crypto.randomUUID();
-    
+  /**
+   * Saves a transaction. The caller supplies the `id` (generated once per entry on
+   * the client), and we upsert on it. That makes the call idempotent: if a slow
+   * network makes the user retry, or a request that "failed" actually reached the
+   * server, the same id is written again instead of creating a duplicate row.
+   * Throws if the cloud save fails, so the UI can tell the user to retry.
+   */
+  async saveTransaction(t: Transaction, ledger: Ledger): Promise<void> {
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('transactions').insert([{
-        ...t,
-        user_id: SHARED_USER_ID,
-        ledger: ledger
-      }]);
-      
-      if (!error) return true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), SAVE_TIMEOUT_MS);
+      try {
+        const { error } = await supabase
+          .from('transactions')
+          .upsert([{ ...t, user_id: SHARED_USER_ID, ledger }], { onConflict: 'id' })
+          .abortSignal(controller.signal);
+        if (error) throw new Error(error.message);
+      } catch (e: any) {
+        if (controller.signal.aborted) throw new Error('Request timed out');
+        throw e;
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
-    const current = JSON.parse(localStorage.getItem(`${LOCAL_STORAGE_KEY}_${ledger}`) || '[]');
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_${ledger}`, JSON.stringify([{ ...t, id: tempId }, ...current]));
-    return true;
+    const key = `${LOCAL_STORAGE_KEY}_${ledger}`;
+    const current: Transaction[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const withoutThis = current.filter(x => x.id !== t.id);
+    localStorage.setItem(key, JSON.stringify([t, ...withoutThis]));
   },
 
   async deleteTransaction(id: string, ledger: Ledger): Promise<boolean> {

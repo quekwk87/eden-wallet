@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Transaction, AppTab, WorkspaceSettings, Ledger, SystemAccountType } from './types';
 import TransactionForm from './components/TransactionForm';
 import TransactionList from './components/TransactionList';
@@ -26,6 +26,8 @@ const App: React.FC = () => {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -82,15 +84,23 @@ const App: React.FC = () => {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [currentLedger]);
 
-  const handleAddTransaction = async (t: Omit<Transaction, 'id'>) => {
+  const showToast = (message: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  };
+
+  // Errors are left to propagate so the form can show them and let the user retry.
+  const handleAddTransaction = async (t: Transaction) => {
     await dataStorage.saveTransaction(t, currentLedger);
-    // Refresh both sets of data
+    showToast(`Added $${t.amount.toFixed(2)} · ${t.spending_category}`);
     fetchData();
     setActiveTab('history');
   };
 
   const handleUpdateTransaction = async (t: Transaction) => {
     await dataStorage.saveTransaction(t, currentLedger);
+    showToast('Changes saved');
     fetchData();
     setEditingTransaction(null);
     setActiveTab('history');
@@ -225,6 +235,19 @@ const App: React.FC = () => {
           </div>
         </div>
       </main>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-5 py-3 bg-slate-900 text-white text-sm font-semibold rounded-2xl shadow-xl animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-[calc(100vw-2rem)]"
+        >
+          <svg className="w-5 h-5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
+          </svg>
+          <span className="truncate">{toast}</span>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Transaction, CategoryMap, AccountConfig } from '../types';
 import { getLocalDateString } from '../utils';
 
@@ -10,8 +10,8 @@ interface TransactionFormProps {
   themeColor?: string;
   accountConfigs: Record<string, AccountConfig>;
   defaultAccountType: string;
-  onSubmit: (t: Omit<Transaction, 'id'>) => void;
-  onUpdate: (t: Transaction) => void;
+  onSubmit: (t: Transaction) => Promise<void>;
+  onUpdate: (t: Transaction) => Promise<void>;
 }
 
 const TransactionForm: React.FC<TransactionFormProps> = ({ 
@@ -39,7 +39,15 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [selectedAccount, setSelectedAccount] = useState<string>(initialAccount);
   const [remarks, setRemarks] = useState(transaction?.remarks || '');
 
+  // One id per new entry, reused on every retry so a re-tap can't create a duplicate.
+  const draftIdRef = useRef<string>(crypto.randomUUID());
+  // Ref guard blocks double taps that land before React re-renders the disabled button.
+  const submittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   useEffect(() => {
+    setSubmitError(null);
     if (transaction) {
       setAmount(transaction.amount.toString());
       setDate(transaction.date);
@@ -66,29 +74,40 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     }
   }, [spending_category, categories, transaction]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     if (!amount || !spending_category || !selectedAccount) return;
 
-    if (transaction) {
-      onUpdate({
-        id: transaction.id,
-        amount: parseFloat(amount),
-        spending_category,
-        sub_category,
-        date,
-        account_type: selectedAccount,
-        remarks,
-      });
-    } else {
-      onSubmit({
-        amount: parseFloat(amount),
-        spending_category,
-        sub_category,
-        date,
-        account_type: selectedAccount,
-        remarks,
-      });
+    const entry: Transaction = {
+      id: transaction ? transaction.id : draftIdRef.current,
+      amount: parseFloat(amount),
+      spending_category,
+      sub_category,
+      date,
+      account_type: selectedAccount,
+      remarks,
+    };
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      if (transaction) {
+        await onUpdate(entry);
+      } else {
+        await onSubmit(entry);
+        // Saved: the next entry gets a fresh id.
+        draftIdRef.current = crypto.randomUUID();
+      }
+    } catch (err: any) {
+      console.error('Save failed:', err);
+      setSubmitError(
+        `Couldn't save${err?.message ? ` (${err.message})` : ''}. Check your connection and tap again — it won't be added twice.`
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -179,12 +198,24 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>
       </div>
 
+      {submitError && (
+        <div role="alert" className="text-sm font-medium p-3 bg-rose-50 text-rose-700 border border-rose-100 rounded-xl">
+          {submitError}
+        </div>
+      )}
+
       <div className="flex gap-3 mt-4">
         {transaction && onCancel && (
-          <button type="button" onClick={onCancel} className="flex-1 px-4 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl">Cancel</button>
+          <button type="button" onClick={onCancel} disabled={isSubmitting} className="flex-1 px-4 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl disabled:opacity-50">Cancel</button>
         )}
-        <button type="submit" className={`flex-[2] bg-${themeColor}-600 text-white font-bold py-3.5 rounded-xl shadow-lg disabled:opacity-50`} disabled={accountEntries.length === 0}>
-          {transaction ? 'Save Changes' : 'Record Entry'}
+        <button
+          type="submit"
+          className={`flex-[2] bg-${themeColor}-600 text-white font-bold py-3.5 rounded-xl shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
+          disabled={accountEntries.length === 0 || isSubmitting}
+          aria-busy={isSubmitting}
+        >
+          {isSubmitting && <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />}
+          {isSubmitting ? 'Saving…' : transaction ? 'Save Changes' : 'Record Entry'}
         </button>
       </div>
     </form>
