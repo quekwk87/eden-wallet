@@ -30,4 +30,5 @@ Source files live at the repo root (`App.tsx`, `storage.ts`, `types.ts`, `consta
 - **Env vars:** `supabase.ts` reads `process.env.SUPABASE_URL` / `SUPABASE_ANON_KEY` (no `VITE_` prefix). This works because `vite.config.ts` inlines the *entire* env via `define: { 'process.env': JSON.stringify(env) }`. Don't switch to `import.meta.env` without updating the config, and don't add a prefix filter to `loadEnv`.
 - **Tailwind is loaded from the CDN** in `index.html` at runtime, not built (the `tailwindcss` devDependency is unused; there is no `tailwind.config`). Dynamic class strings like `` `bg-${themeColor}-500` `` work only because of this — a build-time Tailwind setup would purge them.
 - Theme color is derived from the active ledger: emerald for Personal, indigo for Joint.
+- **Telegram bot** lives in `supabase/functions/telegram-bot/` (Deno Edge Function, deployed separately to Supabase; excluded from `tsconfig.json`). See its README. Editing it here does not deploy it.
 - `firebase.ts` is a dead stub kept for import compatibility; Supabase is the only backend.
