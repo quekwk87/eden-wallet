@@ -135,12 +135,33 @@ export function parseWithRules(text: string, today: string): Parsed[] {
       category: hit?.[1] ?? "Others",
       sub_category: hit?.[2] ?? "Misc",
       date: /yesterday/i.test(part) ? addDays(today, -1) : today,
-      scope: /\b(personal|mine|my own|for me)\b/i.test(part) ? "personal"
-        : /\b(joint|family|household|kids?|eden|avril)\b/i.test(part) ? "joint" : "unspecified",
+      scope: /\b(personal|mine|my own|for me)\b/i.test(part) || saysISpent(part) && !saysJointExpense(part) ? "personal"
+        : saysJointExpense(part) ? "joint" : "unspecified",
       paid_by: /\bjoint (card|account)\b|\bfrom joint\b/i.test(part) ? "joint_card" : "unspecified",
     });
   }
   return out;
+}
+
+// "Joint card" / "joint account" says who PAID, not whose expense it is.
+// Remove those words before looking for signs of a joint expense.
+const PAYMENT_WORDS = /\b(using|with|on|from|via|by)?\s*(the\s+)?joint\s+(card|account|acct|a\/c)\b/gi;
+
+// "Owed to joint" / "owe joint" / "owes the joint fund" means someone owes Joint, so it is
+// NOT a joint expense either.
+const OWE_WORDS = /\b(owed?|owes|owing)\s+(to\s+)?(the\s+)?joint(\s+fund)?\b/gi;
+
+// The message says the spend is for the family / household (a joint expense).
+export function saysJointExpense(text: string): boolean {
+  const cleaned = text.replace(PAYMENT_WORDS, " ").replace(OWE_WORDS, " ");
+  return /\b(joint|family|household|kids?|eden|avril)\b/i.test(cleaned);
+}
+
+// "I spent ..." / "I paid ..." / "I bought ...": the sender's own expense (Weekiat, Dec 20),
+// unless it says it was for someone else.
+export function saysISpent(text: string): boolean {
+  return /\bi\s+(spent|spend|paid|bought)\b/i.test(text)
+    && !/\bfor\s+(monkey|ducky|my wife|wife|my husband|husband|her|him)\b/i.test(text);
 }
 
 export function cleanEntry(p: Parsed, cats: Categories, today: string): Parsed | null {

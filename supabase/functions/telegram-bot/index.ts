@@ -24,7 +24,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@1";
 import {
   type Categories, cleanEntry, entryButtons, entryText, isLedger, type Ledger, type LedgerSettings, money,
-  type Parsed, parseWithRules, type Payer, type Person, pickerButtons, place, readPlace, route, type Scope, sgDate,
+  type Parsed, parseWithRules, type Payer, type Person, pickerButtons, place, readPlace, route, saysISpent, saysJointExpense, type Scope, sgDate,
 } from "./logic.ts";
 
 // ── Config ────────────────────────────────────────────────────────────────
@@ -123,7 +123,8 @@ function systemPrompt(cats: Categories, examples: string, today: string): string
     examples || "(none)",
     "description: a short label such as the shop or item (e.g. 'NTUC', 'Grab to office', 'diapers'). Keep it under 60 characters.",
     "date: YYYY-MM-DD. Use today unless the message says otherwise (e.g. 'yesterday', 'on Friday').",
-    "scope: 'personal' only if the message clearly says it's for the sender alone (e.g. 'my haircut', 'personal', 'mine'); 'joint' if it clearly says family, household, kids or joint; else 'unspecified'.",
+    "scope: whose expense it is. 'personal' if it's for the sender alone (e.g. 'my haircut', 'personal', 'mine', or 'I spent ...' / 'I paid ...' / 'I bought ...' unless it says it was for the family, household, kids or someone else); 'joint' if it clearly says family, household, kids or a joint expense; else 'unspecified'.",
+    "Paying with the joint card or joint account says who paid (paid_by), NOT whose expense it is: 'I spent 13 on dinner using joint card' is scope 'personal', paid_by 'joint_card'.",
     "paid_by: 'joint_card' only if the message says it was paid from the joint card or joint account; 'me' if it says the sender paid; else 'unspecified'.",
     "A message may hold several expenses ('ntuc 45, grab 12'): return one entry each, at most 5.",
     "If the message is not about spending money, set is_expense false and entries [].",
@@ -271,7 +272,10 @@ async function handleText(chatId: number, updateId: number, text: string) {
   }
 
   for (const e of entries) {
-    const scope: Scope = e.scope === "unspecified" ? link.default_scope : e.scope;
+    let scope: Scope = e.scope === "unspecified" ? link.default_scope : e.scope;
+    // "I spent ... using joint card": the AI sometimes reads "joint card" as a joint expense.
+    // If the message says "I spent" and nothing marks it as a joint expense, it's the sender's own.
+    if (scope === "joint" && saysISpent(text) && !saysJointExpense(text)) scope = "personal";
     const payer: Payer = e.paid_by === "unspecified" ? "me" : e.paid_by;
     const dest = route(link.person, scope, payer);
     const row = {
